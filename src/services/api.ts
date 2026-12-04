@@ -246,6 +246,30 @@ export const routes: Readonly<Record<string, ConfirmedRoute>> = Object.freeze({
     session: true,
     noStore: true,
   }),
+  "github.authorize": Object.freeze({
+    path: "/v1/github/authorize",
+    method: "POST",
+    session: true,
+    noStore: true,
+  }),
+  "github.installations": Object.freeze({
+    path: "/v1/github/installations",
+    method: "GET",
+    session: true,
+    noStore: true,
+  }),
+  "github.repositories": Object.freeze({
+    path: (params: string[]) => {
+      if (!/^[1-9]\d{0,15}$/.test(params[0] || ""))
+        throw new Error("The GitHub installation ID is invalid.");
+      return `/v1/github/repositories?${new URLSearchParams({
+        installation_id: params[0],
+      })}`;
+    },
+    method: "GET",
+    session: true,
+    noStore: true,
+  }),
   "github.connect": Object.freeze({
     path: projectGithubPath,
     method: "PUT",
@@ -296,6 +320,7 @@ export class ApiError extends Error {
   public readonly referenceSource: "backend" | "client";
   public readonly incidentRecorded?: boolean;
   public readonly retryable: boolean;
+  public readonly serverMessage?: string;
 
   constructor(
     public status: number,
@@ -416,6 +441,7 @@ export class ApiError extends Error {
     this.referenceSource = normalized.referenceSource;
     this.incidentRecorded = normalized.incidentRecorded;
     this.retryable = normalized.retryable;
+    this.serverMessage = details.safeMessage;
   }
 
   toReport(): string {
@@ -443,6 +469,8 @@ const SAFE_RETRY_CAPABILITIES = new Set([
   "files.storage",
   "files.download",
   "github.status",
+  "github.installations",
+  "github.repositories",
   "api.info",
   "api.health",
   "api.projectCount",

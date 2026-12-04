@@ -950,6 +950,62 @@ tbody tr:hover {
   justify-content: center;
   gap: 8px;
 }
+.github-sync-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.github-sync-intro-block {
+  margin: 0 0 22px;
+  padding: 16px;
+  border: 1px solid #2b3546;
+  border-radius: 7px;
+  background: #121a27;
+}
+.github-sync-intro-block p {
+  margin: 0 0 14px;
+  color: #b1c0d1;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.github-sync-account-row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0 0 18px;
+  color: #b1c0d1;
+  font-size: 12px;
+}
+.github-sync-installation-select {
+  min-width: min(100%, 300px);
+}
+.github-sync-refresh-repositories {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.github-sync-legacy-message {
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 1px solid #6b542d;
+  border-radius: 7px;
+  background: #31291e;
+  color: #e8cc8e;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.github-sync-legacy-message p {
+  margin: 8px 0 12px;
+  color: #d2c19a;
+}
+.github-sync-legacy-message .github-sync-actions {
+  margin-top: 12px;
+}
 .github-conflict-warning {
   display: flex;
   align-items: flex-start;

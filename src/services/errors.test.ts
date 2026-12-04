@@ -131,6 +131,60 @@ describe("BBB error protocol", () => {
     });
   });
 
+  it("preserves safe backend GitHub error identifiers and messages outside the local registry", () => {
+    const parsed = parseBackendError({
+      error: "GITHUB_INSTALLATION_REVOKED",
+      code: 7001,
+      message: "The GitHub App installation is no longer available.",
+      reference: "BBB-GIT-8F2A91C74D60",
+      incidentRecorded: false,
+    });
+    expect(parsed).toMatchObject({
+      identifier: "GITHUB_INSTALLATION_REVOKED",
+      backendCode: 7001,
+      safeMessage: "The GitHub App installation is no longer available.",
+      reference: "BBB-GIT-8F2A91C74D60",
+      incidentRecorded: false,
+    });
+    const error = normalizeError(
+      {
+        status: 403,
+        code: parsed.identifier,
+        identifier: parsed.identifier,
+        bbbCode: parsed.backendCode,
+        serverMessage: parsed.safeMessage,
+        reference: parsed.reference,
+        incidentRecorded: parsed.incidentRecorded,
+      },
+      {
+        status: 403,
+        identifier: parsed.identifier,
+        backendCode: parsed.backendCode,
+        reference: parsed.reference,
+        incidentRecorded: parsed.incidentRecorded,
+      },
+    );
+    expect(error).toMatchObject({
+      code: 7001,
+      identifier: "GITHUB_INSTALLATION_REVOKED",
+      message: "The GitHub App installation is no longer available.",
+      reference: "BBB-GIT-8F2A91C74D60",
+      incidentRecorded: false,
+    });
+    expect(error.report).toContain("BBB Error Code: 7001");
+    expect(error.report).toContain("Identifier: GITHUB_INSTALLATION_REVOKED");
+    expect(error.report).toContain(
+      "Message: The GitHub App installation is no longer available.",
+    );
+    expect(
+      parseBackendError({
+        error: "GITHUB_INSTALLATION_REVOKED",
+        code: 7001,
+        message: "Internal token:\nsecret",
+      }).safeMessage,
+    ).toBeUndefined();
+  });
+
   it("keeps historical references and uses a distinct client reference when absent", () => {
     expect(
       parseBackendError({

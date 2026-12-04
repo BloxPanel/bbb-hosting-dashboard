@@ -193,6 +193,9 @@ const SAFE_LABELS = new Set([
   "File Manager",
   "Code Editor",
   "GitHub Sync",
+  "GitHub Sync status",
+  "GitHub connection",
+  "GitHub repositories",
   "Websites",
   "Authentication",
   "API Connectivity",
@@ -219,6 +222,9 @@ const SAFE_LABELS = new Set([
   "files.delete",
   "files.storage",
   "github.status",
+  "github.authorize",
+  "github.installations",
+  "github.repositories",
   "github.connect",
   "github.sync",
   "github.disconnect",
@@ -300,6 +306,30 @@ function isClientReference(value: unknown): value is string {
   return typeof value === "string" && /^CLIENT-[A-F0-9]{12}$/.test(value);
 }
 
+function isBackendIdentifier(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[A-Z][A-Z0-9_]{0,63}$/.test(value);
+}
+
+function isBackendCode(value: unknown): value is number {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value < 1_000_000;
+}
+
+function safeBackendMessage(value: unknown): string | undefined {
+  return typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= 500 &&
+    !Array.from(value).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+    ? value.trim()
+    : undefined;
+}
+
 function identifierDefinition(identifier: unknown): ErrorCodeDefinition | undefined {
   if (typeof identifier !== "string") return undefined;
   const key = identifier.trim().toUpperCase();
@@ -355,6 +385,14 @@ export function parseBackendError(
     Object.hasOwn(BBB_ERROR_REGISTRY, numericCode)
       ? BBB_ERROR_REGISTRY[numericCode]
       : undefined;
+  const safelyParsedUnknown = {
+    ...metadata,
+    ...(isBackendIdentifier(identifier) ? { identifier } : {}),
+    ...(isBackendCode(numericCode) ? { backendCode: numericCode } : {}),
+    ...(safeBackendMessage(payload.message)
+      ? { safeMessage: safeBackendMessage(payload.message) }
+      : {}),
+  };
   const preservedIdentifier =
     identifier && Object.hasOwn(legacyIdentifiers, identifier)
       ? identifier
@@ -363,10 +401,21 @@ export function parseBackendError(
     identifier && legacyMessages[identifier] ? legacyMessages[identifier] : undefined;
 
   if (typeof numericCode === "number") {
-    if (!codeEntry || (identifierEntry && codeEntry.code !== identifierEntry.code)) {
+    if (!codeEntry) {
+      return identifierEntry ? metadata : safelyParsedUnknown;
+    }
+    if (identifierEntry && codeEntry.code !== identifierEntry.code) {
       return metadata;
     }
-    if (!identifierEntry && identifier) return metadata;
+    if (!identifierEntry && identifier)
+      return isBackendIdentifier(identifier)
+        ? {
+            ...safelyParsedUnknown,
+            backendCode: codeEntry.code,
+            safeMessage:
+              safeBackendMessage(payload.message) ?? codeEntry.message,
+          }
+        : metadata;
     const matchedIdentifier = preservedIdentifier ?? codeEntry.identifier;
     const trustedMessage =
       typeof payload.message === "string" &&
@@ -406,7 +455,7 @@ export function parseBackendError(
     };
   }
 
-  return { ...metadata, identifier };
+  return safelyParsedUnknown;
 }
 
 function safeLabel(value: unknown): string | undefined {
@@ -452,7 +501,20 @@ export function formatErrorReport(
     details.message === definition.message ||
     Object.values(legacyMessages).includes(details.message)
       ? details.message
+      : isBackendIdentifier(details.identifier) &&
+          isBackendCode(details.code) &&
+          safeBackendMessage(details.message)
+        ? safeBackendMessage(details.message)
       : definition.message;
+  const identifier =
+    identifierDefinition(details.identifier)?.code === definition.code
+      ? details.identifier
+      : isBackendIdentifier(details.identifier) && isBackendCode(details.code)
+        ? details.identifier
+        : definition.identifier;
+  const displayCode = isBackendCode(details.code)
+    ? details.code
+    : definition.code;
   const referenceSource =
     details.referenceSource ??
     (isBackendReference(reference) ? "backend" : "client");
@@ -467,8 +529,8 @@ export function formatErrorReport(
   return [
     "BuiltByBuzz Hosting — Error Report",
     "",
-    `BBB Error Code: ${definition.code}`,
-    `Identifier: ${definition.identifier}`,
+    `BBB Error Code: ${displayCode}`,
+    `Identifier: ${identifier}`,
     details.httpStatus !== undefined &&
     Number.isInteger(details.httpStatus) &&
     details.httpStatus >= 100 &&
@@ -507,6 +569,7 @@ export function normalizeError(
   const existingCode = typeof record?.bbbCode === "number"
     ? record.bbbCode
     : undefined;
+  const backendCode = context.backendCode ?? existingCode;
   const existingIdentifier =
     typeof record?.identifier === "string" ? record.identifier : undefined;
   const backendIdentifier =
@@ -525,6 +588,22 @@ export function normalizeError(
   const definition = consistent
     ? fromNumeric ?? identified ?? statusDefinition(rawStatus) ?? BBB_ERROR_REGISTRY[1000]
     : statusDefinition(rawStatus) ?? BBB_ERROR_REGISTRY[1000];
+  const preservedLegacyIdentifier =
+    consistent &&
+    typeof backendIdentifier === "string" &&
+    Object.hasOwn(legacyIdentifiers, backendIdentifier.toUpperCase())
+      ? backendIdentifier.toUpperCase()
+      : undefined;
+  const preservedBackendIdentifier =
+    consistent &&
+    isBackendIdentifier(backendIdentifier) &&
+    (identified !== undefined || isBackendCode(backendCode))
+      ? backendIdentifier.toUpperCase()
+      : undefined;
+  const displayCode =
+    consistent && isBackendCode(backendCode)
+      ? backendCode
+      : definition.code;
 
   const messageFromError =
     typeof record?.serverMessage === "string"
@@ -532,6 +611,7 @@ export function normalizeError(
       : error instanceof Error
         ? error.message
         : undefined;
+  const backendMessage = safeBackendMessage(record?.serverMessage);
   const legacyIdentifier = backendIdentifier?.toUpperCase();
   const identifierLegacyMessage = legacyIdentifier
     ? legacyMessages[legacyIdentifier]
@@ -547,6 +627,10 @@ export function normalizeError(
           : typeof messageFromError === "string" &&
               Object.values(legacyMessages).includes(messageFromError)
             ? messageFromError
+            : consistent &&
+                (identified !== undefined || isBackendCode(backendCode)) &&
+                backendMessage
+              ? backendMessage
           : definition.message;
 
   const existingTimestamp =
@@ -585,8 +669,11 @@ export function normalizeError(
     (typeof record?.retryable === "boolean" ? record.retryable : false);
 
   const base = {
-    code: definition.code,
-    identifier: definition.identifier,
+    code: displayCode,
+    identifier:
+      preservedLegacyIdentifier ??
+      preservedBackendIdentifier ??
+      definition.identifier,
     message: safeMessage,
     httpStatus: rawStatus,
     operation,
